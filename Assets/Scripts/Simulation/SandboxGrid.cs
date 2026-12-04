@@ -273,6 +273,7 @@ namespace PixelAlchemy
         /// <param name="info">이 셀 원소의 정적 데이터</param>
         private void UpdatePowder(int x, int y, in ElementInfo info)
         {
+            if (y> 0) SwapCells(x, y, x , y - 1);
             // TODO: 바로 아래 -> 대각선 아래 순서로 이동을 시도한다
         }
 
