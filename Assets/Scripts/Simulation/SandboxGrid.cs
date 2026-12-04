@@ -301,12 +301,13 @@ namespace PixelAlchemy
         /// <summary>
         /// 불의 규칙을 적용한다.
         /// </summary>
-        /// <param name="x">가로 좌표</param>
+        /// <param name="x">가로   좌표</param>
         /// <param name="y">세로 좌표</param>
         /// <param name="info">이 셀 원소의 정적 데이터</param>
         private void UpdateFire(int x, int y, in ElementInfo info)
         {
             // TODO: 수명을 줄이고 0이 되면 사라진다, 위쪽으로 일렁이며 이동한다
+            // ref Cell cell = ref grid[x,y]
         }
 
         /// <summary>
@@ -325,6 +326,23 @@ namespace PixelAlchemy
 
             grid[x1, y1].Updated = true;
             grid[x2, y2].Updated = true;
+        }
+
+        /// <summary>
+        /// 목표칸 으로 이동이 가능한지 판단한다.
+        /// 대상의 상태가 empty면 가능
+        /// 대상의 상태가 Luquid,gas면 밀도비교
+        /// 대상의 상태가 solid, wall, powder면 이동하지않는다.
+        /// </summary>
+        /// <param name="x1">첫 번째 칸의 가로 좌표</param>
+        /// <param name="y1">첫 번째 칸의 세로 좌표</param>
+        /// <param name="x2">두 번째 칸의 가로 좌표</param>
+        /// <param name="y2">두 번째 칸의 세로 좌표</param>
+        private bool CanMoveTo(int x1, int y1, int x2, int y2)
+        {
+            //TODO : 대상의 상태와 밀도 비교해서 이동가능 여부확인. 범위밖이면 false
+            // 기체는 비교를 역으로 해야한다.
+            return false;
         }
     }
 }
