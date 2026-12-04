@@ -8,6 +8,12 @@ namespace PixelAlchemy
     /// </summary>
     public class SandboxGrid : MonoBehaviour
     {
+        [SerializeField, Tooltip("난수 시드")]
+        private uint worldSeed = 1000;
+        private Xorshift32 _gridRng;
+        private Xorshift32 _createRng;
+        private Xorshift32 _reactionRng;
+
         [Header("그리드 설정")]
         [SerializeField, Min(1), Tooltip("가로 칸 수")]
         private int width = 200;
@@ -29,6 +35,8 @@ namespace PixelAlchemy
         public int Height => height;                             // 세로 칸 수 (읽기 전용)
         public SpriteRenderer TargetRenderer => targetRenderer;  // 그리드를 그릴 렌더러 (읽기 전용)
 
+
+
         /// <summary>
         /// 그리드 배열을 생성한다. 다른 컴포넌트의 Start보다 먼저 호출되므로 View가 Start에서 안전하게 참조할 수 있다.
         /// default(Cell)이 빈 칸이므로 배열을 만들기만 하면 전체가 Empty로 채워진다.
@@ -36,7 +44,16 @@ namespace PixelAlchemy
         private void Awake()
         {
             grid = new Cell[width, height];
+            _gridRng = new Xorshift32(worldSeed);
+            _createRng = new Xorshift32(worldSeed);
+            _reactionRng = new Xorshift32(worldSeed);
         }
+
+        private void Start()
+        {
+
+        }
+
 
         /// <summary>
         /// 매 프레임 입력을 처리하고 시뮬레이션을 한 틱 진행한다.
@@ -163,8 +180,7 @@ namespace PixelAlchemy
             ushort life = 0;
             if (info.MaxLife > 0)
             {
-                // TODO: 결정론 단계에서 시드 기반 자체 난수로 교체한다
-                int rolled = Random.Range(info.MinLife, info.MaxLife + 1);
+                int rolled = _createRng.Range(info.MinLife, info.MaxLife + 1);
                 life = (ushort)Mathf.Clamp(rolled, 1, ushort.MaxValue);
             }
 
@@ -217,6 +233,7 @@ namespace PixelAlchemy
                 {
                     for (int x = xMin; x < xMax; x++)
                     {
+                        ReactionCellAt(x, y);
                         UpdateCellAt(x, y);
                     }
                 }
@@ -224,10 +241,64 @@ namespace PixelAlchemy
                 {
                     for (int x = xMax - 1; x >= xMin; x--)
                     {
+                        ReactionCellAt(x, y);
                         UpdateCellAt(x, y);
                     }
                 }
             }
+        }
+
+        // TODO : 중복 코드 줄여야함
+        // cell 타입변경이아니라 새로 생성해야함. cell 의 life를 위해서.
+        private void ReactionCellAt(int x, int y)
+        {
+            ref Cell cell = ref grid[x, y]; // cell은 고쳐야해서 ref
+            if (cell.Type == ElementType.Empty || cell.Updated) return;
+            ref readonly ElementInfo info = ref ElementDatabase.GetInfo(cell.Type); // 원소 정보는 고치면 안되지만 복사를 피하려 ref readonly
+
+            if (x < width-1)
+            {
+                ref Cell cell2 = ref grid[x + 1, y]; // cell은 고쳐야해서 ref
+                if (cell2.Type != ElementType.Empty && !cell2.Updated)
+                {
+                    ref readonly ElementInfo info2 = ref ElementDatabase.GetInfo(cell2.Type); // 원소 정보는 고치면 안되지만 복사를 피하려 ref readonly
+                    Reaction reaction = ElementDatabase.GetReaction(info.Type, info2.Type);
+                    if (reaction.Valid == true)
+                    {
+                        if (_reactionRng.Range(0f, 1f) < reaction.Chance)
+                        {
+                            cell.Type = reaction.SelfResult;
+                            cell2.Type = reaction.OtherResult;
+                            cell.Updated = true;
+                            cell2.Updated = true;
+                        }
+                    }
+                }
+            }
+
+            if (y < height - 1)
+            {
+                ref Cell cell2 = ref grid[x, y + 1];
+                if (cell2.Type != ElementType.Empty && !cell2.Updated)
+                {
+                    ref readonly ElementInfo info2 = ref ElementDatabase.GetInfo(cell2.Type);
+                    Reaction reaction = ElementDatabase.GetReaction(info.Type, info2.Type);
+                    if (reaction.Valid == true)
+                    {
+                        if (_reactionRng.Range(0f, 1f) < reaction.Chance)
+                        {
+                            cell.Type = reaction.SelfResult;
+                            cell2.Type = reaction.OtherResult;
+                            cell.Updated = true;
+                            cell2.Updated = true;
+                        }
+                    }
+                }
+            }
+
+
+
+
         }
 
         /// <summary>
@@ -264,28 +335,141 @@ namespace PixelAlchemy
                     break;
             }
         }
+        /// TODO : 이동 규칙들 매개변수에 info 값 필요없으면 추후 제거
 
         /// <summary>
-        /// 가루의 이동 규칙을 적용한다.
+        /// 가루의 이동 규칙을 적용한다. TODO : 함수 중복코드 깔끔하게 정리필요
         /// </summary>
         /// <param name="x">가로 좌표</param>
         /// <param name="y">세로 좌표</param>
         /// <param name="info">이 셀 원소의 정적 데이터</param>
         private void UpdatePowder(int x, int y, in ElementInfo info)
         {
-            if (y> 0) SwapCells(x, y, x , y - 1);
-            // TODO: 바로 아래 -> 대각선 아래 순서로 이동을 시도한다
+            if (CanMoveTo(x, y, x, y - 1))
+            {
+                SwapCells(x, y, x, y - 1);
+                return;
+            }
+            if (scanLeftToRight)
+            {
+                if (CanMoveTo(x, y, x - 1, y - 1))
+                {
+                    SwapCells(x, y, x - 1, y - 1);
+                    return;
+                }
+                if (CanMoveTo(x, y, x + 1, y - 1))
+                {
+                    SwapCells(x, y, x + 1, y - 1);
+                    return;
+                }
+            }
+            else
+            {
+                if (CanMoveTo(x, y, x + 1, y - 1))
+                {
+                    SwapCells(x, y, x + 1, y - 1);
+                    return;
+                }
+                if (CanMoveTo(x, y, x - 1, y - 1))
+                {
+                    SwapCells(x, y, x - 1, y - 1);
+                    return;
+                }
+            }
+
         }
+
+        // 한 방향으로 막히기 직전까지 이동 가능한 최대 거리 반환
+        private int GetMaxHorizontalDistance(int x, int y, int dir, int dispersion)
+        {
+            int dist = 0;
+            for (int i = 1; i <= dispersion; i++)
+            {
+                if (CanMoveTo(x, y, x + dir * i, y))
+                    dist = i;
+                else
+                    break; // 중간에 다른 입자나 벽이 있으면 즉시 중단
+            }
+            return dist;
+        }
+
 
         /// <summary>
         /// 액체의 이동 규칙을 적용한다.
+        /// 아래로 떨어지고, 못 떨어지면 좌우로 최대 info.Dispersion 칸까지 퍼진다
         /// </summary>
         /// <param name="x">가로 좌표</param>
         /// <param name="y">세로 좌표</param>
         /// <param name="info">이 셀 원소의 정적 데이터</param>
         private void UpdateLiquid(int x, int y, in ElementInfo info)
         {
-            // TODO: 아래로 떨어지고, 못 떨어지면 좌우로 최대 info.Dispersion 칸까지 퍼진다
+            if (CanMoveTo(x, y, x, y - 1))
+            {
+                SwapCells(x, y, x, y - 1);
+                return;
+            }
+
+            if (scanLeftToRight)
+            {
+                if (CanMoveTo(x, y, x - 1, y - 1))
+                {
+                    SwapCells(x, y, x - 1, y - 1);
+                    return;
+                }
+                if (CanMoveTo(x, y, x + 1, y - 1))
+                {
+                    SwapCells(x, y, x + 1, y - 1);
+                    return;
+                }
+            }
+            else
+            {
+                if (CanMoveTo(x, y, x + 1, y - 1))
+                {
+                    SwapCells(x, y, x + 1, y - 1);
+                    return;
+                }
+                if (CanMoveTo(x, y, x - 1, y - 1))
+                {
+                    SwapCells(x, y, x - 1, y - 1);
+                    return;
+                }
+            }
+
+            if (_gridRng.Range(0,2)==0)
+            {
+                for (int i = 1; i <= info.Dispersion; i++)
+                {
+                    if (CanMoveTo(x, y, x - i, y))
+                    {
+                        SwapCells(x, y, x - i, y);
+                        return;
+                    }
+                    if (CanMoveTo(x, y, x + i, y))
+                    {
+                        SwapCells(x, y, x + i, y);
+                        return;
+                    }
+                }
+            }
+            else
+            {
+                for (int i = 1; i <= info.Dispersion; i++)
+                {
+                    if (CanMoveTo(x, y, x + i, y))
+                    {
+                        SwapCells(x, y, x + i, y);
+                        return;
+                    }
+                    if (CanMoveTo(x, y, x - i, y))
+                    {
+                        SwapCells(x, y, x - i, y);
+                        return;
+                    }
+                }
+            }
+
+
         }
 
         /// <summary>
@@ -297,6 +481,70 @@ namespace PixelAlchemy
         private void UpdateGas(int x, int y, in ElementInfo info)
         {
             // TODO: 위로 떠오르고, 못 오르면 좌우로 최대 info.Dispersion 칸까지 퍼진다
+            if (CanMoveTo(x, y, x, y + 1))
+            {
+                SwapCells(x, y, x, y + 1);
+                return;
+            }
+            if (scanLeftToRight)
+            {
+                if (CanMoveTo(x, y, x - 1, y + 1))
+                {
+                    SwapCells(x, y, x - 1, y + 1);
+                    return;
+                }
+                if (CanMoveTo(x, y, x + 1, y + 1))
+                {
+                    SwapCells(x, y, x + 1, y + 1);
+                    return;
+                }
+            }
+            else
+            {
+                if (CanMoveTo(x, y, x + 1, y + 1))
+                {
+                    SwapCells(x, y, x + 1, y + 1);
+                    return;
+                }
+                if (CanMoveTo(x, y, x - 1, y + 1))
+                {
+                    SwapCells(x, y, x - 1, y + 1);
+                    return;
+                }
+            }
+
+            if (_gridRng.Range(0, 2) == 0)
+            {
+                for (int i = 1; i <= info.Dispersion; i++)
+                {
+                    if (CanMoveTo(x, y, x - i, y))
+                    {
+                        SwapCells(x, y, x - i, y);
+                        return;
+                    }
+                    if (CanMoveTo(x, y, x + i, y))
+                    {
+                        SwapCells(x, y, x + i, y);
+                        return;
+                    }
+                }
+            }
+            else
+            {
+                for (int i = 1; i <= info.Dispersion; i++)
+                {
+                    if (CanMoveTo(x, y, x + i, y))
+                    {
+                        SwapCells(x, y, x + i, y);
+                        return;
+                    }
+                    if (CanMoveTo(x, y, x - i, y))
+                    {
+                        SwapCells(x, y, x - i, y);
+                        return;
+                    }
+                }
+            }
         }
 
         /// <summary>
@@ -332,7 +580,7 @@ namespace PixelAlchemy
         /// <summary>
         /// 목표칸 으로 이동이 가능한지 판단한다.
         /// 대상의 상태가 empty면 가능
-        /// 대상의 상태가 Luquid,gas면 밀도비교
+        /// 대상의 상태가 Liquid,gas면 밀도비교
         /// 대상의 상태가 solid, wall, powder면 이동하지않는다.
         /// </summary>
         /// <param name="x1">첫 번째 칸의 가로 좌표</param>
@@ -343,6 +591,28 @@ namespace PixelAlchemy
         {
             //TODO : 대상의 상태와 밀도 비교해서 이동가능 여부확인. 범위밖이면 false
             // 기체는 비교를 역으로 해야한다.
+            if (x2 < 0 || x2 >= width || y2 < 0 || y2 >= height) return false;
+            ElementType type1 = GetCell(x1, y1).Type;
+            ElementState state1 = ElementDatabase.GetInfo(type1).State;
+            ElementType type2 = GetCell(x2, y2).Type;
+            ElementState state2 = ElementDatabase.GetInfo(type2).State;
+            bool isGas = (state1 == ElementState.Gas);
+
+            switch (state2)
+            {
+                case ElementState.None:
+                    return true;
+                case ElementState.Liquid:
+                case ElementState.Gas:
+                    if (state1 == ElementState.Gas && ElementDatabase.GetInfo(type1).Density < ElementDatabase.GetInfo(type2).Density)
+                        return true;
+                    if (state1 != ElementState.Gas && ElementDatabase.GetInfo(type1).Density > ElementDatabase.GetInfo(type2).Density)
+                        return true;
+                    break;
+                default:
+                    break;
+            }
+
             return false;
         }
     }

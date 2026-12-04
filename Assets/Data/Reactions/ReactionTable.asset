@@ -67,7 +67,7 @@ MonoBehaviour:
     B: 7
     AResult: 4
     BResult: 4
-    Chance: 0.05
+    Chance: 0.2
   - A: 4
     B: 8
     AResult: 7

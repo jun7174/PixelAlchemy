@@ -182,11 +182,12 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 866dd031215fc374e8438a450ca581cb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PixelAlchemy.SandboxGrid
+  worldSeed: 1
   width: 200
   height: 150
   targetRenderer: {fileID: 88032355}
-  selectedElement: 6
-  brushRadius: 5
+  selectedElement: 3
+  brushRadius: 3
 --- !u!212 &88032355
 SpriteRenderer:
   serializedVersion: 2
