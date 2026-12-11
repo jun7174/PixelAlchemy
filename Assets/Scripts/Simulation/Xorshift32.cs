@@ -4,7 +4,6 @@ namespace PixelAlchemy
 {
     /// <summary>
     /// 시드 기반의 결정론적 난수 생성기(xorshift32)이다.
-    /// 같은 시드로 시작해 같은 순서로 호출하면 항상 같은 숫자열을 만든다.
     /// struct이므로 값으로 넘기면 복사본의 상태만 바뀐다. 다른 함수에 넘길 때는 ref로 넘긴다.
     /// </summary>
     public struct Xorshift32
@@ -15,8 +14,6 @@ namespace PixelAlchemy
 
         /// <summary>
         /// 시드로 생성기를 초기화한다.
-        /// xorshift는 시드가 비슷하면(1, 2, 3 등) 처음 몇 개의 출력도 비슷하게 나오므로,
-        /// 시드를 해시 함수(MurmurHash3의 마무리 단계 fmix32)로 한 번 섞어 비슷한 시드도 완전히 다른 상태에서 시작하게 한다. (시드 스크램블링)
         /// 섞은 결과가 0이면 상태가 0에 갇히므로 기본값으로 보정한다.
         /// </summary>
         /// <param name="seed">시작 시드</param>
