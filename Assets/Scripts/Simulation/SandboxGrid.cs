@@ -266,5 +266,27 @@ namespace PixelAlchemy
                 }
             }
         }
+
+        public bool TrySpawn(int x, int y, ElementType type)
+        {
+            if (type == ElementType.Empty || grid[x, y].Type == ElementType.Empty)
+            {
+                grid[x, y] = CreateCell(type);
+                Debug.Log(x + "," + y + "좌표" + type + "생성");
+            }
+            return true;
+        }
+
+        public bool TryRemove()
+        {
+            return true;
+        }
+        
+        public bool TrySetStructure(int x, int y)
+        {
+            grid[x, y] = CreateCell(ElementType.Structure);
+            return true;
+        }
+
     }
 }

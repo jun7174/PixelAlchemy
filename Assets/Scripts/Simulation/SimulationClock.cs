@@ -12,6 +12,8 @@ namespace PixelAlchemy
         [Header("연결 대상")]
         [SerializeField, Tooltip("틱을 진행할 그리드 (비어 있으면 씬에서 자동으로 찾는다)")]
         private SandboxGrid grid;
+        [SerializeField, Tooltip("틱을 진행할 구조물")]
+        private StructureManager structureManager;
 
         [Header("틱 설정")]
         [SerializeField, Min(1), Tooltip("1초에 진행할 틱 수")]
@@ -173,6 +175,7 @@ namespace PixelAlchemy
         private void DoTick()
         {
             grid.Tick();
+            structureManager.Tick();
             TickCount++;
 
             if (hashLogTick > 0 && TickCount == hashLogTick)

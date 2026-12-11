@@ -13,13 +13,13 @@ MonoBehaviour:
   m_Name: Element_Glass
   m_EditorClassIdentifier: Assembly-CSharp::PixelAlchemy.ElementDefinition
   type: 11
-  state: 4
-  density: 0
-  dispersion: 0
+  state: 5
+  density: 45
+  dispersion: 1
   minLife: 0
   maxLife: 0
   color:
     serializedVersion: 2
     rgba: 1861939400
   accelTicks: 8
-  maxFallSpeed: 6
+  maxFallSpeed: 4

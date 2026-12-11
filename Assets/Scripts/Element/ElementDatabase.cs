@@ -23,7 +23,8 @@ namespace PixelAlchemy
         Ice,    // 얼음
         Glass,  // 유리
         Fire,   // 불
-        Wall    // 벽
+        Wall,   // 벽
+        Structure   //구조물
     }
 
     /// <summary>
@@ -103,6 +104,8 @@ namespace PixelAlchemy
 
             DefineEmpty();
             isDefined[(int)ElementType.Empty] = true;
+            DefineStructure();
+            isDefined[(int)ElementType.Structure] = true;
 
             if (definitions == null)
             {
@@ -207,6 +210,16 @@ namespace PixelAlchemy
                 Type = ElementType.Empty,
                 State = ElementState.None,
                 Color = new Color32(0, 0, 0, 0)
+            };
+        }
+
+        private static void DefineStructure()
+        {
+            Infos[(int)ElementType.Structure] = new ElementInfo
+            {
+                Type = ElementType.Structure,
+                State = ElementState.Wall,
+                Color = new Color32(130, 225, 160, 255)
             };
         }
 
