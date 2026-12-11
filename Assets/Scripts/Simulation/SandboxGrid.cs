@@ -1,18 +1,28 @@
+using System;
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 namespace PixelAlchemy
 {
     /// <summary>
-    /// 픽셀 원소 그리드를 보관하고, 입력에 따라 원소를 생성하며, 매 틱 셀을 순회해 시뮬레이션을 진행한다.
+    /// 픽셀 원소 그리드의 데이터와 규칙을 담당한다.
+    /// 시간(언제 틱을 돌릴지)은 SimulationClock이, 입력(어디에 그릴지)은 SandboxController가 담당하고,
+    /// 이 클래스는 한 틱 진행(Tick), 원소 그리기(Paint), 스냅샷 저장과 복원만 외부에 공개한다.
+    ///
+    /// partial class로 파일을 역할별로 나눈다. (클래스는 하나이므로 private 멤버를 서로 그대로 쓴다)
+    ///   SandboxGrid.cs          : 데이터, 틱 진행, 그리기, 스냅샷, 해시
+    ///   SandboxGrid.Movement.cs : 이동 규칙 (가루, 액체, 기체, 불)
+    ///   SandboxGrid.Reaction.cs : 원소 간 반응
+    /// MonoBehaviour는 파일 이름과 클래스 이름이 같은 이 파일에만 기반 클래스를 적어야 컴포넌트로 인식된다.
     /// </summary>
-    public class SandboxGrid : MonoBehaviour
+    public partial class SandboxGrid : MonoBehaviour
     {
-        [SerializeField, Tooltip("난수 시드")]
+        // 용도별 난수 시드를 서로 다르게 만들기 위한 상수 (같은 시드면 세 생성기가 같은 숫자열을 낸다)
+        private const uint CreateSeedSalt = 0x68E31DA4u;
+        private const uint ReactionSeedSalt = 0xB5297A4Du;
+
+        [Header("난수 설정")]
+        [SerializeField, Tooltip("월드 시드 (같은 시드와 같은 배치면 항상 같은 결과)")]
         private uint worldSeed = 1000;
-        private Xorshift32 _gridRng;
-        private Xorshift32 _createRng;
-        private Xorshift32 _reactionRng;
 
         [Header("그리드 설정")]
         [SerializeField, Min(1), Tooltip("가로 칸 수")]
@@ -22,49 +32,115 @@ namespace PixelAlchemy
         [SerializeField, Tooltip("그리드를 그릴 스프라이트 렌더러")]
         private SpriteRenderer targetRenderer;
 
-        [Header("브러시 설정")]
-        [SerializeField, Tooltip("좌클릭으로 생성할 원소")]
-        private ElementType selectedElement = ElementType.Sand;
-        [SerializeField, Range(1, 20), Tooltip("브러시 반지름 (칸)")]
-        private int brushRadius = 5;
+        // 용도별 난수 생성기. 용도를 나눠 두면 한쪽에서 뽑는 횟수가 바뀌어도 다른 쪽 결과가 밀리지 않는다.
+        // struct이므로 readonly로 선언하면 호출할 때마다 복사본만 바뀌어 같은 숫자가 반복된다. readonly를 붙이지 않는다.
+        private Xorshift32 _moveRng;     // 이동 방향 선택용
+        private Xorshift32 _createRng;   // 셀 생성 시 수명 결정용
+        private Xorshift32 _reactionRng; // 반응 확률 판정용
 
         private Cell[,] grid;                // 셀 데이터 [x, y], y = 0이 맨 아래
+        private Cell[,] snapshot;            // 실행 직전 상태의 복사본 (리셋할 때 되돌릴 상태)
         private bool scanLeftToRight = true; // 이번 틱의 가로 순회 방향 (틱마다 번갈아 바뀜)
 
         public int Width => width;                               // 가로 칸 수 (읽기 전용)
         public int Height => height;                             // 세로 칸 수 (읽기 전용)
         public SpriteRenderer TargetRenderer => targetRenderer;  // 그리드를 그릴 렌더러 (읽기 전용)
-
-
+        public bool HasSnapshot => snapshot != null;             // 저장된 스냅샷이 있는지 여부
 
         /// <summary>
-        /// 그리드 배열을 생성한다. 다른 컴포넌트의 Start보다 먼저 호출되므로 View가 Start에서 안전하게 참조할 수 있다.
+        /// 그리드 배열과 난수 생성기를 만든다. 다른 컴포넌트의 Start보다 먼저 호출되므로 View가 Start에서 안전하게 참조할 수 있다.
         /// default(Cell)이 빈 칸이므로 배열을 만들기만 하면 전체가 Empty로 채워진다.
         /// </summary>
         private void Awake()
         {
             grid = new Cell[width, height];
-            _gridRng = new Xorshift32(worldSeed);
-            _createRng = new Xorshift32(worldSeed);
-            _reactionRng = new Xorshift32(worldSeed);
+            ResetRunState();
         }
-
-        private void Start()
-        {
-
-        }
-
 
         /// <summary>
-        /// 매 프레임 입력을 처리하고 시뮬레이션을 한 틱 진행한다.
-        /// 원소 데이터가 초기화되지 않았으면 아무것도 하지 않는다.
+        /// 시뮬레이션을 한 틱 진행한다. SimulationClock이 고정된 시간 간격마다 호출한다.
+        /// 처리 플래그를 초기화한 뒤 그리드 전체 범위를 순회하고, 다음 틱을 위해 가로 순회 방향을 뒤집는다.
         /// </summary>
-        private void Update()
+        public void Tick()
         {
-            if (!ElementDatabase.IsInitialized) return;
+            ResetUpdatedFlags(0, 0, width, height);
+            UpdateRegion(0, 0, width, height);
+            scanLeftToRight = !scanLeftToRight;
+        }
 
-            HandleInput();
-            UpdateCells();
+        /// <summary>
+        /// 실행 결과에 영향을 주는 그리드 내부 상태(난수 생성기, 가로 순회 방향)를 처음 상태로 되돌린다.
+        /// 실행을 시작할 때와 리셋할 때 호출해, 같은 배치가 항상 같은 결과를 내게 한다.
+        /// </summary>
+        public void ResetRunState()
+        {
+            ResetRandom();
+            scanLeftToRight = true;
+        }
+
+        /// <summary>
+        /// 현재 그리드 상태를 스냅샷으로 복사해 둔다. 실행을 시작하기 직전에 호출한다.
+        /// 크기가 같으면 기존 배열을 재사용해 할당을 줄인다.
+        /// </summary>
+        public void SaveSnapshot()
+        {
+            if (snapshot == null || snapshot.Length != grid.Length)
+            {
+                snapshot = new Cell[width, height];
+            }
+
+            // 같은 차원의 다차원 배열은 Array.Copy로 한 번에 복사할 수 있다 (내부적으로 한 줄로 이어진 메모리)
+            Array.Copy(grid, snapshot, grid.Length);
+        }
+
+        /// <summary>
+        /// 저장해 둔 스냅샷으로 그리드를 되돌린다.
+        /// 그리드 상태만 되돌리므로, 같은 결과를 다시 내려면 ResetRunState도 함께 호출해야 한다.
+        /// </summary>
+        /// <returns>스냅샷이 있어서 되돌렸으면 true</returns>
+        public bool RestoreSnapshot()
+        {
+            if (snapshot == null) return false;
+
+            Array.Copy(snapshot, grid, grid.Length);
+            return true;
+        }
+
+        /// <summary>
+        /// 그리드 전체의 원소 종류, 남은 수명, 낙하 속도, 낙하 소수부로 해시(FNV-1a)를 계산한다.
+        /// 같은 배치를 같은 틱 수만큼 실행했을 때 해시가 같으면 결정론이 지켜진 것이다.
+        /// </summary>
+        /// <returns>32비트 해시 값</returns>
+        public uint ComputeStateHash()
+        {
+            const uint offsetBasis = 2166136261u;
+            const uint prime = 16777619u;
+
+            uint hash = offsetBasis;
+            for (int y = 0; y < height; y++)
+            {
+                for (int x = 0; x < width; x++)
+                {
+                    ref Cell cell = ref grid[x, y];
+                    hash = (hash ^ (byte)cell.Type) * prime;
+                    hash = (hash ^ (byte)(cell.Life & 0xFF)) * prime;
+                    hash = (hash ^ (byte)(cell.Life >> 8)) * prime;
+                    hash = (hash ^ cell.FallSpeed) * prime;
+                    hash = (hash ^ cell.FallRemainder) * prime;
+                }
+            }
+            return hash;
+        }
+
+        /// <summary>
+        /// 월드 시드로 용도별 난수 생성기를 다시 만든다.
+        /// 세 생성기가 서로 다른 숫자열을 내도록 시드에 서로 다른 상수를 XOR한다.
+        /// </summary>
+        private void ResetRandom()
+        {
+            _moveRng = new Xorshift32(worldSeed);
+            _createRng = new Xorshift32(worldSeed ^ CreateSeedSalt);
+            _reactionRng = new Xorshift32(worldSeed ^ ReactionSeedSalt);
         }
 
         /// <summary>
@@ -90,61 +166,14 @@ namespace PixelAlchemy
         }
 
         /// <summary>
-        /// 마우스 입력을 읽어 좌클릭이면 선택한 원소를, 우클릭이면 Empty를 원형으로 생성한다.
-        /// </summary>
-        private void HandleInput()
-        {
-            Mouse mouse = Mouse.current;
-            if (mouse == null) return;
-
-            bool isLeftPressed = mouse.leftButton.isPressed;
-            bool isRightPressed = mouse.rightButton.isPressed;
-            if (!isLeftPressed && !isRightPressed) return;
-
-            Vector2 screenPos = mouse.position.ReadValue();
-            if (!TryScreenToGrid(screenPos, out int centerX, out int centerY)) return;
-
-            ElementType spawnType = isRightPressed ? ElementType.Empty : selectedElement;
-            SpawnCircle(centerX, centerY, brushRadius, spawnType);
-        }
-
-        /// <summary>
-        /// 화면 좌표를 그리드 좌표로 변환한다.
-        /// 화면 좌표 -> 월드 좌표 -> 스프라이트 로컬 좌표 -> 0~1 정규화 -> 칸 좌표 순서로 변환한다.
-        /// </summary>
-        /// <param name="screenPos">마우스의 화면 좌표</param>
-        /// <param name="gridX">변환된 가로 칸 좌표 (범위 밖일 수 있음)</param>
-        /// <param name="gridY">변환된 세로 칸 좌표 (범위 밖일 수 있음)</param>
-        /// <returns>카메라와 스프라이트가 준비되어 변환에 성공하면 true</returns>
-        private bool TryScreenToGrid(Vector2 screenPos, out int gridX, out int gridY)
-        {
-            gridX = 0;
-            gridY = 0;
-
-            Camera cam = Camera.main;
-            if (cam == null || targetRenderer == null || targetRenderer.sprite == null) return false;
-
-            Vector3 worldPos = cam.ScreenToWorldPoint(new Vector3(screenPos.x, screenPos.y, 0f));
-            Vector3 localPos = targetRenderer.transform.InverseTransformPoint(worldPos);
-            Bounds bounds = targetRenderer.sprite.bounds;
-
-            float normX = (localPos.x - bounds.min.x) / bounds.size.x;
-            float normY = (localPos.y - bounds.min.y) / bounds.size.y;
-
-            gridX = Mathf.FloorToInt(normX * width);
-            gridY = Mathf.FloorToInt(normY * height);
-            return true;
-        }
-
-        /// <summary>
-        /// 중심 좌표에서 반지름 r 안의 칸에 원소를 생성한다.
+        /// 중심 좌표에서 반지름 r 안의 칸에 원소를 그린다. SandboxController가 입력을 받아 호출한다.
         /// 이미 원소가 있는 칸은 덮어쓰지 않고, Empty(지우개)일 때만 모든 칸을 비운다.
         /// </summary>
-        /// <param name="cx">중심 가로 좌표</param>
-        /// <param name="cy">중심 세로 좌표</param>
+        /// <param name="cx">중심 가로 좌표 (범위 밖이어도 됨, 범위 안의 칸만 그린다)</param>
+        /// <param name="cy">중심 세로 좌표 (범위 밖이어도 됨, 범위 안의 칸만 그린다)</param>
         /// <param name="r">반지름 (칸)</param>
-        /// <param name="type">생성할 원소 (Empty면 지우기)</param>
-        private void SpawnCircle(int cx, int cy, int r, ElementType type)
+        /// <param name="type">그릴 원소 (Empty면 지우기)</param>
+        public void Paint(int cx, int cy, int r, ElementType type)
         {
             int rSq = r * r;
             for (int dy = -r; dy <= r; dy++)
@@ -168,9 +197,10 @@ namespace PixelAlchemy
 
         /// <summary>
         /// 원소 종류에 맞는 새 셀을 만든다. 수명이 있는 원소는 MinLife ~ MaxLife 사이에서 남은 수명을 정한다.
+        /// 원소를 새로 만들거나 다른 원소로 바꿀 때는 반드시 이 함수를 거쳐야 수명이 올바르게 붙는다.
         /// </summary>
         /// <param name="type">생성할 원소 종류</param>
-        /// <returns>초기화된 셀 데이터</returns>
+        /// <returns>초기화된 셀 데이터 (Updated는 false)</returns>
         private Cell CreateCell(ElementType type)
         {
             if (type == ElementType.Empty) return default;
@@ -185,17 +215,6 @@ namespace PixelAlchemy
             }
 
             return new Cell { Type = type, Life = life };
-        }
-
-        /// <summary>
-        /// 시뮬레이션을 한 틱 진행한다.
-        /// 처리 플래그를 초기화한 뒤 그리드 전체 범위를 순회하고, 다음 틱을 위해 가로 순회 방향을 뒤집는다.
-        /// </summary>
-        private void UpdateCells()
-        {
-            ResetUpdatedFlags(0, 0, width, height);
-            UpdateRegion(0, 0, width, height);
-            scanLeftToRight = !scanLeftToRight;
         }
 
         /// <summary>
@@ -217,7 +236,7 @@ namespace PixelAlchemy
         }
 
         /// <summary>
-        /// 사각형 범위 안의 셀을 정해진 순서로 순회하며 처리한다.
+        /// 사각형 범위 안의 셀을 정해진 순서로 순회하며 반응과 이동을 처리한다.
         /// 세로는 아래에서 위로, 가로는 scanLeftToRight에 따라 방향을 정한다.
         /// 이후 청크 최적화에서는 변화가 있는 범위만 넘긴다.
         /// </summary>
@@ -246,374 +265,6 @@ namespace PixelAlchemy
                     }
                 }
             }
-        }
-
-        // TODO : 중복 코드 줄여야함
-        // cell 타입변경이아니라 새로 생성해야함. cell 의 life를 위해서.
-        private void ReactionCellAt(int x, int y)
-        {
-            ref Cell cell = ref grid[x, y]; // cell은 고쳐야해서 ref
-            if (cell.Type == ElementType.Empty || cell.Updated) return;
-            ref readonly ElementInfo info = ref ElementDatabase.GetInfo(cell.Type); // 원소 정보는 고치면 안되지만 복사를 피하려 ref readonly
-
-            if (x < width-1)
-            {
-                ref Cell cell2 = ref grid[x + 1, y]; // cell은 고쳐야해서 ref
-                if (cell2.Type != ElementType.Empty && !cell2.Updated)
-                {
-                    ref readonly ElementInfo info2 = ref ElementDatabase.GetInfo(cell2.Type); // 원소 정보는 고치면 안되지만 복사를 피하려 ref readonly
-                    Reaction reaction = ElementDatabase.GetReaction(info.Type, info2.Type);
-                    if (reaction.Valid == true)
-                    {
-                        if (_reactionRng.Range(0f, 1f) < reaction.Chance)
-                        {
-                            cell.Type = reaction.SelfResult;
-                            cell2.Type = reaction.OtherResult;
-                            cell.Updated = true;
-                            cell2.Updated = true;
-                        }
-                    }
-                }
-            }
-
-            if (y < height - 1)
-            {
-                ref Cell cell2 = ref grid[x, y + 1];
-                if (cell2.Type != ElementType.Empty && !cell2.Updated)
-                {
-                    ref readonly ElementInfo info2 = ref ElementDatabase.GetInfo(cell2.Type);
-                    Reaction reaction = ElementDatabase.GetReaction(info.Type, info2.Type);
-                    if (reaction.Valid == true)
-                    {
-                        if (_reactionRng.Range(0f, 1f) < reaction.Chance)
-                        {
-                            cell.Type = reaction.SelfResult;
-                            cell2.Type = reaction.OtherResult;
-                            cell.Updated = true;
-                            cell2.Updated = true;
-                        }
-                    }
-                }
-            }
-
-
-
-
-        }
-
-        /// <summary>
-        /// 셀 하나를 처리한다. 빈 칸이거나 이번 틱에 이미 처리된 칸은 건너뛰고,
-        /// 원소의 State에 따라 해당 이동 규칙 함수로 분기한다.
-        /// </summary>
-        /// <param name="x">가로 좌표</param>
-        /// <param name="y">세로 좌표</param>
-        private void UpdateCellAt(int x, int y)
-        {
-            ref Cell cell = ref grid[x, y]; // cell은 고쳐야해서 ref
-            if (cell.Type == ElementType.Empty || cell.Updated) return;
-
-            ref readonly ElementInfo info = ref ElementDatabase.GetInfo(cell.Type); // 원소 정보는 고치면 안되지만 복사를 피하려 ref readonly
-            switch (info.State)
-            {
-                case ElementState.Powder:
-                    UpdatePowder(x, y, in info);
-                    break;
-                case ElementState.Liquid:
-                    UpdateLiquid(x, y, in info);
-                    break;
-                case ElementState.Gas:
-                    UpdateGas(x, y, in info);
-                    break;
-                case ElementState.Fire:
-                    UpdateFire(x, y, in info);
-                    break;
-                case ElementState.Solid:
-                case ElementState.Wall:
-                case ElementState.None:
-                default:
-                    // 스스로 움직이지 않는 상태
-                    break;
-            }
-        }
-        /// TODO : 이동 규칙들 매개변수에 info 값 필요없으면 추후 제거
-
-        /// <summary>
-        /// 가루의 이동 규칙을 적용한다. TODO : 함수 중복코드 깔끔하게 정리필요
-        /// </summary>
-        /// <param name="x">가로 좌표</param>
-        /// <param name="y">세로 좌표</param>
-        /// <param name="info">이 셀 원소의 정적 데이터</param>
-        private void UpdatePowder(int x, int y, in ElementInfo info)
-        {
-            if (CanMoveTo(x, y, x, y - 1))
-            {
-                SwapCells(x, y, x, y - 1);
-                return;
-            }
-            if (scanLeftToRight)
-            {
-                if (CanMoveTo(x, y, x - 1, y - 1))
-                {
-                    SwapCells(x, y, x - 1, y - 1);
-                    return;
-                }
-                if (CanMoveTo(x, y, x + 1, y - 1))
-                {
-                    SwapCells(x, y, x + 1, y - 1);
-                    return;
-                }
-            }
-            else
-            {
-                if (CanMoveTo(x, y, x + 1, y - 1))
-                {
-                    SwapCells(x, y, x + 1, y - 1);
-                    return;
-                }
-                if (CanMoveTo(x, y, x - 1, y - 1))
-                {
-                    SwapCells(x, y, x - 1, y - 1);
-                    return;
-                }
-            }
-
-        }
-
-        // 한 방향으로 막히기 직전까지 이동 가능한 최대 거리 반환
-        private int GetMaxHorizontalDistance(int x, int y, int dir, int dispersion)
-        {
-            int dist = 0;
-            for (int i = 1; i <= dispersion; i++)
-            {
-                if (CanMoveTo(x, y, x + dir * i, y))
-                    dist = i;
-                else
-                    break; // 중간에 다른 입자나 벽이 있으면 즉시 중단
-            }
-            return dist;
-        }
-
-
-        /// <summary>
-        /// 액체의 이동 규칙을 적용한다.
-        /// 아래로 떨어지고, 못 떨어지면 좌우로 최대 info.Dispersion 칸까지 퍼진다
-        /// </summary>
-        /// <param name="x">가로 좌표</param>
-        /// <param name="y">세로 좌표</param>
-        /// <param name="info">이 셀 원소의 정적 데이터</param>
-        private void UpdateLiquid(int x, int y, in ElementInfo info)
-        {
-            if (CanMoveTo(x, y, x, y - 1))
-            {
-                SwapCells(x, y, x, y - 1);
-                return;
-            }
-
-            if (scanLeftToRight)
-            {
-                if (CanMoveTo(x, y, x - 1, y - 1))
-                {
-                    SwapCells(x, y, x - 1, y - 1);
-                    return;
-                }
-                if (CanMoveTo(x, y, x + 1, y - 1))
-                {
-                    SwapCells(x, y, x + 1, y - 1);
-                    return;
-                }
-            }
-            else
-            {
-                if (CanMoveTo(x, y, x + 1, y - 1))
-                {
-                    SwapCells(x, y, x + 1, y - 1);
-                    return;
-                }
-                if (CanMoveTo(x, y, x - 1, y - 1))
-                {
-                    SwapCells(x, y, x - 1, y - 1);
-                    return;
-                }
-            }
-
-            if (_gridRng.Range(0,2)==0)
-            {
-                for (int i = 1; i <= info.Dispersion; i++)
-                {
-                    if (CanMoveTo(x, y, x - i, y))
-                    {
-                        SwapCells(x, y, x - i, y);
-                        return;
-                    }
-                    if (CanMoveTo(x, y, x + i, y))
-                    {
-                        SwapCells(x, y, x + i, y);
-                        return;
-                    }
-                }
-            }
-            else
-            {
-                for (int i = 1; i <= info.Dispersion; i++)
-                {
-                    if (CanMoveTo(x, y, x + i, y))
-                    {
-                        SwapCells(x, y, x + i, y);
-                        return;
-                    }
-                    if (CanMoveTo(x, y, x - i, y))
-                    {
-                        SwapCells(x, y, x - i, y);
-                        return;
-                    }
-                }
-            }
-
-
-        }
-
-        /// <summary>
-        /// 기체의 이동 규칙을 적용한다.
-        /// </summary>
-        /// <param name="x">가로 좌표</param>
-        /// <param name="y">세로 좌표</param>
-        /// <param name="info">이 셀 원소의 정적 데이터</param>
-        private void UpdateGas(int x, int y, in ElementInfo info)
-        {
-            // TODO: 위로 떠오르고, 못 오르면 좌우로 최대 info.Dispersion 칸까지 퍼진다
-            if (CanMoveTo(x, y, x, y + 1))
-            {
-                SwapCells(x, y, x, y + 1);
-                return;
-            }
-            if (scanLeftToRight)
-            {
-                if (CanMoveTo(x, y, x - 1, y + 1))
-                {
-                    SwapCells(x, y, x - 1, y + 1);
-                    return;
-                }
-                if (CanMoveTo(x, y, x + 1, y + 1))
-                {
-                    SwapCells(x, y, x + 1, y + 1);
-                    return;
-                }
-            }
-            else
-            {
-                if (CanMoveTo(x, y, x + 1, y + 1))
-                {
-                    SwapCells(x, y, x + 1, y + 1);
-                    return;
-                }
-                if (CanMoveTo(x, y, x - 1, y + 1))
-                {
-                    SwapCells(x, y, x - 1, y + 1);
-                    return;
-                }
-            }
-
-            if (_gridRng.Range(0, 2) == 0)
-            {
-                for (int i = 1; i <= info.Dispersion; i++)
-                {
-                    if (CanMoveTo(x, y, x - i, y))
-                    {
-                        SwapCells(x, y, x - i, y);
-                        return;
-                    }
-                    if (CanMoveTo(x, y, x + i, y))
-                    {
-                        SwapCells(x, y, x + i, y);
-                        return;
-                    }
-                }
-            }
-            else
-            {
-                for (int i = 1; i <= info.Dispersion; i++)
-                {
-                    if (CanMoveTo(x, y, x + i, y))
-                    {
-                        SwapCells(x, y, x + i, y);
-                        return;
-                    }
-                    if (CanMoveTo(x, y, x - i, y))
-                    {
-                        SwapCells(x, y, x - i, y);
-                        return;
-                    }
-                }
-            }
-        }
-
-        /// <summary>
-        /// 불의 규칙을 적용한다.
-        /// </summary>
-        /// <param name="x">가로   좌표</param>
-        /// <param name="y">세로 좌표</param>
-        /// <param name="info">이 셀 원소의 정적 데이터</param>
-        private void UpdateFire(int x, int y, in ElementInfo info)
-        {
-            // TODO: 수명을 줄이고 0이 되면 사라진다, 위쪽으로 일렁이며 이동한다
-            // ref Cell cell = ref grid[x,y]
-        }
-
-        /// <summary>
-        /// 두 칸의 셀을 맞바꾸고 둘 다 이번 틱에 처리된 것으로 표시한다.
-        /// 이동한 셀이 같은 틱에 다시 처리되어 여러 칸을 순간이동하는 것을 막는다.
-        /// </summary>
-        /// <param name="x1">첫 번째 칸의 가로 좌표</param>
-        /// <param name="y1">첫 번째 칸의 세로 좌표</param>
-        /// <param name="x2">두 번째 칸의 가로 좌표</param>
-        /// <param name="y2">두 번째 칸의 세로 좌표</param>
-        private void SwapCells(int x1, int y1, int x2, int y2)
-        {
-            Cell temp = grid[x1, y1];
-            grid[x1, y1] = grid[x2, y2];
-            grid[x2, y2] = temp;
-
-            grid[x1, y1].Updated = true;
-            grid[x2, y2].Updated = true;
-        }
-
-        /// <summary>
-        /// 목표칸 으로 이동이 가능한지 판단한다.
-        /// 대상의 상태가 empty면 가능
-        /// 대상의 상태가 Liquid,gas면 밀도비교
-        /// 대상의 상태가 solid, wall, powder면 이동하지않는다.
-        /// </summary>
-        /// <param name="x1">첫 번째 칸의 가로 좌표</param>
-        /// <param name="y1">첫 번째 칸의 세로 좌표</param>
-        /// <param name="x2">두 번째 칸의 가로 좌표</param>
-        /// <param name="y2">두 번째 칸의 세로 좌표</param>
-        private bool CanMoveTo(int x1, int y1, int x2, int y2)
-        {
-            //TODO : 대상의 상태와 밀도 비교해서 이동가능 여부확인. 범위밖이면 false
-            // 기체는 비교를 역으로 해야한다.
-            if (x2 < 0 || x2 >= width || y2 < 0 || y2 >= height) return false;
-            ElementType type1 = GetCell(x1, y1).Type;
-            ElementState state1 = ElementDatabase.GetInfo(type1).State;
-            ElementType type2 = GetCell(x2, y2).Type;
-            ElementState state2 = ElementDatabase.GetInfo(type2).State;
-            bool isGas = (state1 == ElementState.Gas);
-
-            switch (state2)
-            {
-                case ElementState.None:
-                    return true;
-                case ElementState.Liquid:
-                case ElementState.Gas:
-                    if (state1 == ElementState.Gas && ElementDatabase.GetInfo(type1).Density < ElementDatabase.GetInfo(type2).Density)
-                        return true;
-                    if (state1 != ElementState.Gas && ElementDatabase.GetInfo(type1).Density > ElementDatabase.GetInfo(type2).Density)
-                        return true;
-                    break;
-                default:
-                    break;
-            }
-
-            return false;
         }
     }
 }

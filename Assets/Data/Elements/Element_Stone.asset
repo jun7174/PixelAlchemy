@@ -21,3 +21,5 @@ MonoBehaviour:
   color:
     serializedVersion: 2
     rgba: 4287070845
+  accelTicks: 4
+  maxFallSpeed: 8

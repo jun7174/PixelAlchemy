@@ -53,6 +53,8 @@ namespace PixelAlchemy
         public int Dispersion;      // 흩어짐 (한 틱에 좌우로 이동할 수 있는 최대 칸 수)
         public int MinLife;         // 생성 시 부여되는 수명의 최솟값 (틱 단위, 0이면 수명 없음)
         public int MaxLife;         // 생성 시 부여되는 수명의 최댓값 (틱 단위, 0이면 수명 없음)
+        public int Gravity;         // 낙하 가속도 (고정소수점, 매 틱 낙하 속도에 더해지는 값, 1/FallSpeedScale 칸/틱 단위)
+        public int MaxFallSpeed;    // 최대 낙하 속도 (고정소수점, 1/FallSpeedScale 칸/틱 단위, Cell.FallSpeed에 들어가므로 0~255)
         public Color32 Color;       // 픽셀 색상
     }
 
@@ -74,6 +76,10 @@ namespace PixelAlchemy
     /// </summary>
     public static class ElementDatabase
     {
+        // 낙하 속도의 고정소수점 단위. 16이면 1칸/틱 = 16이고, 1/16칸 단위까지 표현한다.
+        // float 대신 정수를 써서 플랫폼과 상관없이 같은 결과를 낸다(결정론). Cell.FallSpeed가 byte라 최대 255/16 = 약 15.9칸/틱.
+        public const int FallSpeedScale = 16;
+
         public static readonly int Count = Enum.GetValues(typeof(ElementType)).Length; // 원소 종류 수
         public static readonly ElementInfo[] Infos = new ElementInfo[Count];              // 원소별 정적 데이터 (인덱스 = ElementType)
         public static readonly Reaction[,] Reactions = new Reaction[Count, Count];        // 반응 표 [주체, 대상]

@@ -131,6 +131,7 @@ GameObject:
   - component: {fileID: 88032355}
   - component: {fileID: 88032354}
   - component: {fileID: 88032353}
+  - component: {fileID: 88032356}
   m_Layer: 0
   m_Name: Sandbox
   m_TagString: Untagged
@@ -186,8 +187,6 @@ MonoBehaviour:
   width: 200
   height: 150
   targetRenderer: {fileID: 88032355}
-  selectedElement: 3
-  brushRadius: 3
 --- !u!212 &88032355
 SpriteRenderer:
   serializedVersion: 2
@@ -247,6 +246,28 @@ SpriteRenderer:
   m_SpriteTileMode: 0
   m_WasSpriteAssigned: 0
   m_SpriteSortPoint: 0
+--- !u!114 &88032356
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 88032351}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e69aa96642989a04a8226213e67b85b1, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PixelAlchemy.SandboxController
+  grid: {fileID: 88032354}
+  clock: {fileID: 1359949066}
+  selectedElement: 7
+  brushRadius: 5
+  speedPresets:
+  - 1
+  - 2
+  - 4
+  - 8
+  showDebugHud: 1
 --- !u!1 &711780045
 GameObject:
   m_ObjectHideFlags: 0
@@ -468,6 +489,56 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &1359949065
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1359949067}
+  - component: {fileID: 1359949066}
+  m_Layer: 0
+  m_Name: SimulationClock
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1359949066
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1359949065}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a8ba65169f29c624f9d79b5686d3f291, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PixelAlchemy.SimulationClock
+  grid: {fileID: 88032354}
+  ticksPerSecond: 60
+  simulationSpeed: 1
+  maxTicksPerFrame: 16
+  playOnStart: 0
+  hashLogTick: 300
+--- !u!4 &1359949067
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1359949065}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1767849289
 GameObject:
   m_ObjectHideFlags: 0
@@ -535,3 +606,4 @@ SceneRoots:
   - {fileID: 711780049}
   - {fileID: 1767849291}
   - {fileID: 88032352}
+  - {fileID: 1359949067}
