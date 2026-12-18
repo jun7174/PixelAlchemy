@@ -102,13 +102,13 @@ namespace PixelAlchemy
 
         /// <summary>
         /// 그릴 원소를 ElementType 순서에서 한 칸 앞(-1) 또는 뒤(+1)로 바꾼다.
-        /// 끝에 닿으면 반대쪽 끝으로 돌아가고(순환), 지우기는 우클릭이 담당하므로 Empty는 건너뛴다.
+        /// 끝에 닿으면 반대쪽 끝으로 돌아가고(순환), 브러시로 그릴 수 없는 원소는 건너뛴다.
         /// </summary>
         /// <param name="direction">-1이면 이전 원소, +1이면 다음 원소</param>
         private void CycleSelectedElement(int direction)
         {
             int count = ElementDatabase.Count;
-            if (count <= 1) return;
+            if (count <= 2) return;
 
             int index = (int)selectedElement;
             do
@@ -116,9 +116,20 @@ namespace PixelAlchemy
                 // 음수가 되지 않도록 count를 더한 뒤 나머지를 구한다
                 index = (index + direction + count) % count;
             }
-            while (index == (int)ElementType.Empty);
+            while (!IsPaintable((ElementType)index));
 
             selectedElement = (ElementType)index;
+        }
+
+        /// <summary>
+        /// 브러시로 그릴 수 있는 원소인지 확인한다.
+        /// Empty는 지우기(우클릭)가 담당하고, Structure는 구조물(Structure 컴포넌트)만 만들 수 있으므로 제외한다.
+        /// </summary>
+        /// <param name="type">확인할 원소</param>
+        /// <returns>브러시로 그릴 수 있으면 true</returns>
+        private static bool IsPaintable(ElementType type)
+        {
+            return type != ElementType.Empty && type != ElementType.Structure;
         }
 
         /// <summary>

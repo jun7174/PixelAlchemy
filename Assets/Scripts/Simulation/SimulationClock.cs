@@ -12,7 +12,7 @@ namespace PixelAlchemy
         [Header("연결 대상")]
         [SerializeField, Tooltip("틱을 진행할 그리드 (비어 있으면 씬에서 자동으로 찾는다)")]
         private SandboxGrid grid;
-        [SerializeField, Tooltip("틱을 진행할 구조물")]
+        [SerializeField, Tooltip("틱을 진행할 구조물 관리자 (비어 있으면 씬에서 자동으로 찾고, 없으면 구조물 없이 진행한다)")]
         private StructureManager structureManager;
 
         [Header("틱 설정")]
@@ -38,13 +38,18 @@ namespace PixelAlchemy
         public int TicksPerSecond => ticksPerSecond;     // 1초당 틱 수
 
         /// <summary>
-        /// 인스펙터에서 그리드가 연결되지 않았으면 씬에서 찾아 연결한다.
+        /// 인스펙터에서 그리드나 구조물 관리자가 연결되지 않았으면 씬에서 찾아 연결한다.
+        /// 구조물 관리자는 없어도 되므로(구조물이 없는 샌드박스), 찾지 못해도 에러로 보지 않는다.
         /// </summary>
         private void Awake()
         {
             if (grid == null)
             {
                 grid = FindFirstObjectByType<SandboxGrid>();
+            }
+            if (structureManager == null)
+            {
+                structureManager = FindFirstObjectByType<StructureManager>();
             }
         }
 
@@ -141,8 +146,8 @@ namespace PixelAlchemy
 
         /// <summary>
         /// 실행 직전 상태로 되돌린다.
-        /// 정지한 뒤 그리드를 스냅샷으로 복원하고, 난수와 순회 방향, 틱 수를 처음 상태로 되돌린다.
-        /// 이 상태에서 다시 실행하면 처음 실행했을 때와 같은 결과가 나온다.
+        /// 정지한 뒤 그리드와 구조물을 스냅샷으로 복원하고, 난수와 순회 방향, 틱 수를 처음 상태로 되돌린다.
+        /// 구조물 상태(공급기 쿨타임, 납품 개수 등)까지 되돌려야 다시 실행했을 때 처음 실행과 같은 결과가 나온다.
         /// </summary>
         public void ResetToSnapshot()
         {
@@ -151,6 +156,10 @@ namespace PixelAlchemy
             Pause();
             if (grid.RestoreSnapshot())
             {
+                if (structureManager != null)
+                {
+                    structureManager.RestoreState();
+                }
                 grid.ResetRunState();
             }
             TickCount = 0;
@@ -158,7 +167,7 @@ namespace PixelAlchemy
 
         /// <summary>
         /// 아직 실행을 시작하지 않은 상태(TickCount가 0)면 실행 시작 준비를 한다.
-        /// 현재 배치를 스냅샷으로 저장하고, 난수와 순회 방향을 처음 상태로 되돌린다.
+        /// 현재 배치(그리드와 구조물 상태)를 스냅샷으로 저장하고, 난수와 순회 방향을 처음 상태로 되돌린다.
         /// 배치하면서 난수를 썼더라도(불의 수명 등) 실행은 항상 같은 난수 상태에서 시작된다.
         /// </summary>
         private void BeginRunIfNeeded()
@@ -166,16 +175,26 @@ namespace PixelAlchemy
             if (TickCount != 0) return;
 
             grid.SaveSnapshot();
+            if (structureManager != null)
+            {
+                structureManager.SaveState();
+            }
             grid.ResetRunState();
         }
 
         /// <summary>
-        /// 그리드를 한 틱 진행하고 틱 수를 센다. 지정한 틱에 도달하면 결정론 확인용 해시를 출력한다.
+        /// 시뮬레이션을 한 틱 진행하고 틱 수를 센다. 지정한 틱에 도달하면 결정론 확인용 해시를 출력한다.
+        /// 순서는 항상 구조물 → 그리드로 고정한다.
+        /// 구조물이 먼저 원소를 만들거나 지워야, 공급기가 만든 원소가 같은 틱의 그리드 진행에서 바로 움직인다.
+        /// (반대 순서면 새로 만든 원소가 한 틱 동안 공중에 멈춰 있다)
         /// </summary>
         private void DoTick()
         {
+            if (structureManager != null)
+            {
+                structureManager.Tick();
+            }
             grid.Tick();
-            structureManager.Tick();
             TickCount++;
 
             if (hashLogTick > 0 && TickCount == hashLogTick)

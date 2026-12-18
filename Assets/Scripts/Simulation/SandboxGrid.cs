@@ -168,13 +168,17 @@ namespace PixelAlchemy
         /// <summary>
         /// 중심 좌표에서 반지름 r 안의 칸에 원소를 그린다. SandboxController가 입력을 받아 호출한다.
         /// 이미 원소가 있는 칸은 덮어쓰지 않고, Empty(지우개)일 때만 모든 칸을 비운다.
+        /// 구조물 칸은 지우개를 포함해 어떤 원소로도 덮어쓰지 않는다. (구조물은 TrySetStructure로만 바꾼다)
+        /// Structure를 그리는 것도 막는다. 브러시로 그린 구조물 칸은 어떤 구조물에도 속하지 않는 칸이 되기 때문이다.
         /// </summary>
         /// <param name="cx">중심 가로 좌표 (범위 밖이어도 됨, 범위 안의 칸만 그린다)</param>
         /// <param name="cy">중심 세로 좌표 (범위 밖이어도 됨, 범위 안의 칸만 그린다)</param>
         /// <param name="r">반지름 (칸)</param>
-        /// <param name="type">그릴 원소 (Empty면 지우기)</param>
+        /// <param name="type">그릴 원소 (Empty면 지우기, Structure면 아무것도 하지 않음)</param>
         public void Paint(int cx, int cy, int r, ElementType type)
         {
+            if (type == ElementType.Structure) return;
+
             int rSq = r * r;
             for (int dy = -r; dy <= r; dy++)
             {
@@ -186,6 +190,7 @@ namespace PixelAlchemy
                     int x = cx + dx;
                     int y = cy + dy;
                     if (!IsInBounds(x, y)) continue;
+                    if (grid[x, y].Type == ElementType.Structure) continue;
 
                     if (type == ElementType.Empty || grid[x, y].Type == ElementType.Empty)
                     {
@@ -267,24 +272,69 @@ namespace PixelAlchemy
             }
         }
 
+        /// <summary>
+        /// 빈 칸에 원소를 하나 만든다. 공급기, 점화기 같은 구조물이 호출한다.
+        /// 이미 무언가 있는 칸에는 만들지 않는다(막힘 방식). 수명이 올바르게 붙도록 CreateCell을 거친다.
+        /// 성공 여부를 돌려주므로, 호출한 쪽에서 실제로 만든 양(원료 사용량)을 셀 수 있다.
+        /// </summary>
+        /// <param name="x">가로 좌표 (범위 밖이면 실패)</param>
+        /// <param name="y">세로 좌표 (범위 밖이면 실패)</param>
+        /// <param name="type">만들 원소 (Empty와 Structure는 만들 수 없음)</param>
+        /// <returns>원소를 만들었으면 true</returns>
         public bool TrySpawn(int x, int y, ElementType type)
         {
-            if (type == ElementType.Empty || grid[x, y].Type == ElementType.Empty)
-            {
-                grid[x, y] = CreateCell(type);
-                Debug.Log(x + "," + y + "좌표" + type + "생성");
-            }
+            if (!IsInBounds(x, y)) return false;
+            if (type == ElementType.Empty || type == ElementType.Structure) return false;
+            if (grid[x, y].Type != ElementType.Empty) return false;
+
+            grid[x, y] = CreateCell(type);
             return true;
         }
 
-        public bool TryRemove()
+        /// <summary>
+        /// 칸의 원소를 지워 빈 칸으로 만들고, 지운 원소를 알려준다. 납품구, 배수구 같은 구조물이 호출한다.
+        /// 빈 칸은 지울 것이 없고, 구조물 칸은 구조물만 바꿀 수 있으므로(TrySetStructure) 지우지 않는다.
+        /// 지운 원소를 돌려주므로, 납품구는 목표 원소인지 판단하고 배수구는 무엇을 버렸는지 셀 수 있다.
+        /// </summary>
+        /// <param name="x">가로 좌표 (범위 밖이면 실패)</param>
+        /// <param name="y">세로 좌표 (범위 밖이면 실패)</param>
+        /// <param name="removed">지운 원소 (실패하면 Empty)</param>
+        /// <returns>원소를 지웠으면 true</returns>
+        public bool TryRemove(int x, int y, out ElementType removed)
         {
+            removed = ElementType.Empty;
+            if (!IsInBounds(x, y)) return false;
+
+            ElementType type = grid[x, y].Type;
+            if (type == ElementType.Empty || type == ElementType.Structure) return false;
+
+            removed = type;
+            grid[x, y] = default;
             return true;
         }
-        
-        public bool TrySetStructure(int x, int y)
+
+        /// <summary>
+        /// 칸을 구조물 칸으로 만들거나, 구조물 칸을 빈 칸으로 되돌린다.
+        /// 만들 때는 빈 칸에만 만든다. 원소가 있는 자리에 구조물을 놓으면 그 원소가 사라지기 때문이다.
+        /// 되돌릴 때는 구조물 칸만 비운다. 문 열기, 구조물 철거에 쓴다.
+        /// </summary>
+        /// <param name="x">가로 좌표 (범위 밖이면 실패)</param>
+        /// <param name="y">세로 좌표 (범위 밖이면 실패)</param>
+        /// <param name="solid">true면 구조물 칸으로 만들고, false면 구조물 칸을 비운다</param>
+        /// <returns>바꿨으면 true</returns>
+        public bool TrySetStructure(int x, int y, bool solid)
         {
-            grid[x, y] = CreateCell(ElementType.Structure);
+            if (!IsInBounds(x, y)) return false;
+
+            if (solid)
+            {
+                if (grid[x, y].Type != ElementType.Empty) return false;
+                grid[x, y] = CreateCell(ElementType.Structure);
+                return true;
+            }
+
+            if (grid[x, y].Type != ElementType.Structure) return false;
+            grid[x, y] = default;
             return true;
         }
 
