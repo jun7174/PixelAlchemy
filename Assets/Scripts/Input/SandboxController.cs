@@ -87,7 +87,7 @@ namespace PixelAlchemy
             Mouse mouse = Mouse.current;
             if (mouse != null)
             {
-                // 휠 한 칸의 값은 플랫폼마다 다르므로(예: 120 또는 1) 크기가 아니라 방향만 쓴다
+                // 휠 한 칸의 값은 플랫폼마다 다르므로 크기가 아니라 방향만 쓴다
                 float scrollY = mouse.scroll.ReadValue().y;
                 if (scrollY > 0f)
                 {
@@ -102,7 +102,7 @@ namespace PixelAlchemy
 
         /// <summary>
         /// 그릴 원소를 ElementType 순서에서 한 칸 앞(-1) 또는 뒤(+1)로 바꾼다.
-        /// 끝에 닿으면 반대쪽 끝으로 돌아가고(순환), 브러시로 그릴 수 없는 원소는 건너뛴다.
+        /// 끝에 닿으면 처음으로 돌아가고, 브러시로 그릴 수 없는 원소는 건너뛴다.
         /// </summary>
         /// <param name="direction">-1이면 이전 원소, +1이면 다음 원소</param>
         private void CycleSelectedElement(int direction)
@@ -113,7 +113,6 @@ namespace PixelAlchemy
             int index = (int)selectedElement;
             do
             {
-                // 음수가 되지 않도록 count를 더한 뒤 나머지를 구한다
                 index = (index + direction + count) % count;
             }
             while (!IsPaintable((ElementType)index));

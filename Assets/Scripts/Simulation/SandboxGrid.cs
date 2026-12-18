@@ -5,18 +5,14 @@ namespace PixelAlchemy
 {
     /// <summary>
     /// 픽셀 원소 그리드의 데이터와 규칙을 담당한다.
-    /// 시간(언제 틱을 돌릴지)은 SimulationClock이, 입력(어디에 그릴지)은 SandboxController가 담당하고,
-    /// 이 클래스는 한 틱 진행(Tick), 원소 그리기(Paint), 스냅샷 저장과 복원만 외부에 공개한다.
-    ///
-    /// partial class로 파일을 역할별로 나눈다. (클래스는 하나이므로 private 멤버를 서로 그대로 쓴다)
+    /// 한 틱 진행(Tick), 원소 그리기(Paint), 스냅샷 저장과 복원만 외부에 공개한다.
     ///   SandboxGrid.cs          : 데이터, 틱 진행, 그리기, 스냅샷, 해시
     ///   SandboxGrid.Movement.cs : 이동 규칙 (가루, 액체, 기체, 불)
     ///   SandboxGrid.Reaction.cs : 원소 간 반응
-    /// MonoBehaviour는 파일 이름과 클래스 이름이 같은 이 파일에만 기반 클래스를 적어야 컴포넌트로 인식된다.
     /// </summary>
     public partial class SandboxGrid : MonoBehaviour
     {
-        // 용도별 난수 시드를 서로 다르게 만들기 위한 상수 (같은 시드면 세 생성기가 같은 숫자열을 낸다)
+        // 용도별 난수 시드를 서로 다르게 만들기 위한 상수
         private const uint CreateSeedSalt = 0x68E31DA4u;
         private const uint ReactionSeedSalt = 0xB5297A4Du;
 
@@ -32,24 +28,22 @@ namespace PixelAlchemy
         [SerializeField, Tooltip("그리드를 그릴 스프라이트 렌더러")]
         private SpriteRenderer targetRenderer;
 
-        // 용도별 난수 생성기. 용도를 나눠 두면 한쪽에서 뽑는 횟수가 바뀌어도 다른 쪽 결과가 밀리지 않는다.
-        // struct이므로 readonly로 선언하면 호출할 때마다 복사본만 바뀌어 같은 숫자가 반복된다. readonly를 붙이지 않는다.
+        // 용도별 난수 생성기. readonly를 붙이지 않는다.
         private Xorshift32 _moveRng;     // 이동 방향 선택용
         private Xorshift32 _createRng;   // 셀 생성 시 수명 결정용
         private Xorshift32 _reactionRng; // 반응 확률 판정용
 
         private Cell[,] grid;                // 셀 데이터 [x, y], y = 0이 맨 아래
-        private Cell[,] snapshot;            // 실행 직전 상태의 복사본 (리셋할 때 되돌릴 상태)
+        private Cell[,] snapshot;            // 실행 직전 상태의 복사본
         private bool scanLeftToRight = true; // 이번 틱의 가로 순회 방향 (틱마다 번갈아 바뀜)
 
-        public int Width => width;                               // 가로 칸 수 (읽기 전용)
-        public int Height => height;                             // 세로 칸 수 (읽기 전용)
-        public SpriteRenderer TargetRenderer => targetRenderer;  // 그리드를 그릴 렌더러 (읽기 전용)
+        public int Width => width;                               // 가로 칸 수
+        public int Height => height;                             // 세로 칸 수
+        public SpriteRenderer TargetRenderer => targetRenderer;  // 그리드를 그릴 렌더러
         public bool HasSnapshot => snapshot != null;             // 저장된 스냅샷이 있는지 여부
 
         /// <summary>
         /// 그리드 배열과 난수 생성기를 만든다. 다른 컴포넌트의 Start보다 먼저 호출되므로 View가 Start에서 안전하게 참조할 수 있다.
-        /// default(Cell)이 빈 칸이므로 배열을 만들기만 하면 전체가 Empty로 채워진다.
         /// </summary>
         private void Awake()
         {
@@ -89,7 +83,7 @@ namespace PixelAlchemy
                 snapshot = new Cell[width, height];
             }
 
-            // 같은 차원의 다차원 배열은 Array.Copy로 한 번에 복사할 수 있다 (내부적으로 한 줄로 이어진 메모리)
+            // 같은 차원의 다차원 배열은 Array.Copy로 한 번에 복사할 수 있다.
             Array.Copy(grid, snapshot, grid.Length);
         }
 
@@ -108,7 +102,6 @@ namespace PixelAlchemy
 
         /// <summary>
         /// 그리드 전체의 원소 종류, 남은 수명, 낙하 속도, 낙하 소수부로 해시(FNV-1a)를 계산한다.
-        /// 같은 배치를 같은 틱 수만큼 실행했을 때 해시가 같으면 결정론이 지켜진 것이다.
         /// </summary>
         /// <returns>32비트 해시 값</returns>
         public uint ComputeStateHash()
@@ -134,7 +127,6 @@ namespace PixelAlchemy
 
         /// <summary>
         /// 월드 시드로 용도별 난수 생성기를 다시 만든다.
-        /// 세 생성기가 서로 다른 숫자열을 내도록 시드에 서로 다른 상수를 XOR한다.
         /// </summary>
         private void ResetRandom()
         {
@@ -169,7 +161,6 @@ namespace PixelAlchemy
         /// 중심 좌표에서 반지름 r 안의 칸에 원소를 그린다. SandboxController가 입력을 받아 호출한다.
         /// 이미 원소가 있는 칸은 덮어쓰지 않고, Empty(지우개)일 때만 모든 칸을 비운다.
         /// 구조물 칸은 지우개를 포함해 어떤 원소로도 덮어쓰지 않는다. (구조물은 TrySetStructure로만 바꾼다)
-        /// Structure를 그리는 것도 막는다. 브러시로 그린 구조물 칸은 어떤 구조물에도 속하지 않는 칸이 되기 때문이다.
         /// </summary>
         /// <param name="cx">중심 가로 좌표 (범위 밖이어도 됨, 범위 안의 칸만 그린다)</param>
         /// <param name="cy">중심 세로 좌표 (범위 밖이어도 됨, 범위 안의 칸만 그린다)</param>
@@ -202,7 +193,7 @@ namespace PixelAlchemy
 
         /// <summary>
         /// 원소 종류에 맞는 새 셀을 만든다. 수명이 있는 원소는 MinLife ~ MaxLife 사이에서 남은 수명을 정한다.
-        /// 원소를 새로 만들거나 다른 원소로 바꿀 때는 반드시 이 함수를 거쳐야 수명이 올바르게 붙는다.
+        /// 원소를 새로 만들거나 다른 원소로 바꿀 때는 반드시 이 함수를 거친다.
         /// </summary>
         /// <param name="type">생성할 원소 종류</param>
         /// <returns>초기화된 셀 데이터 (Updated는 false)</returns>
@@ -243,7 +234,7 @@ namespace PixelAlchemy
         /// <summary>
         /// 사각형 범위 안의 셀을 정해진 순서로 순회하며 반응과 이동을 처리한다.
         /// 세로는 아래에서 위로, 가로는 scanLeftToRight에 따라 방향을 정한다.
-        /// 이후 청크 최적화에서는 변화가 있는 범위만 넘긴다.
+        /// TODO :  청크 최적화에서는 변화가 있는 범위만 넘긴다.
         /// </summary>
         /// <param name="xMin">가로 시작 좌표 (포함)</param>
         /// <param name="yMin">세로 시작 좌표 (포함)</param>
@@ -273,7 +264,7 @@ namespace PixelAlchemy
         }
 
         /// <summary>
-        /// 빈 칸에 원소를 하나 만든다. 공급기, 점화기 같은 구조물이 호출한다.
+        /// 빈 칸에 원소를 하나 만든다. 구조물이 호출한다.
         /// 이미 무언가 있는 칸에는 만들지 않는다(막힘 방식). 수명이 올바르게 붙도록 CreateCell을 거친다.
         /// 성공 여부를 돌려주므로, 호출한 쪽에서 실제로 만든 양(원료 사용량)을 셀 수 있다.
         /// </summary>
@@ -292,9 +283,8 @@ namespace PixelAlchemy
         }
 
         /// <summary>
-        /// 칸의 원소를 지워 빈 칸으로 만들고, 지운 원소를 알려준다. 납품구, 배수구 같은 구조물이 호출한다.
-        /// 빈 칸은 지울 것이 없고, 구조물 칸은 구조물만 바꿀 수 있으므로(TrySetStructure) 지우지 않는다.
-        /// 지운 원소를 돌려주므로, 납품구는 목표 원소인지 판단하고 배수구는 무엇을 버렸는지 셀 수 있다.
+        /// 칸의 원소를 지워 빈 칸으로 만들고, 지운 원소를 알려준다. 구조물이 호출한다.
+        /// 빈 칸과 구조물 칸은 지우지 않는다.
         /// </summary>
         /// <param name="x">가로 좌표 (범위 밖이면 실패)</param>
         /// <param name="y">세로 좌표 (범위 밖이면 실패)</param>
@@ -315,8 +305,6 @@ namespace PixelAlchemy
 
         /// <summary>
         /// 칸을 구조물 칸으로 만들거나, 구조물 칸을 빈 칸으로 되돌린다.
-        /// 만들 때는 빈 칸에만 만든다. 원소가 있는 자리에 구조물을 놓으면 그 원소가 사라지기 때문이다.
-        /// 되돌릴 때는 구조물 칸만 비운다. 문 열기, 구조물 철거에 쓴다.
         /// </summary>
         /// <param name="x">가로 좌표 (범위 밖이면 실패)</param>
         /// <param name="y">세로 좌표 (범위 밖이면 실패)</param>

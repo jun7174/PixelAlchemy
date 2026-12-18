@@ -8,7 +8,7 @@ namespace PixelAlchemy
     /// </summary>
     public struct Xorshift32
     {
-        private uint _state; // 현재 내부 상태 (0이 되면 이후 계속 0만 나오므로 0이 되지 않게 유지)
+        private uint _state; // 현재 내부 상태
 
         public uint State => _state; // 현재 상태 (디버그, 저장용)
 
