@@ -92,5 +92,10 @@ namespace PixelAlchemy
         {
             collectedCount = savedCollectedCount;
         }
+
+        public void ResetState()
+        {
+            collectedCount = 0;
+        }
     }
 }

@@ -62,12 +62,12 @@ MonoBehaviour:
     B: 6
     AResult: 4
     BResult: 11
-    Chance: 0.2
+    Chance: 0.03
   - A: 4
     B: 7
     AResult: 4
     BResult: 4
-    Chance: 0.2
+    Chance: 0.001
   - A: 4
     B: 8
     AResult: 7
